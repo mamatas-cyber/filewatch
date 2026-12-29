@@ -1,152 +1,360 @@
 import argparse
+import fnmatch
 import hashlib
+import hmac
 import json
+import logging
+import os
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+DEFAULT_IGNORE_FILE = ".filewatchignore"
+DEFAULT_LOG_FILE = "filewatch.log"
+DEFAULT_SIG_SUFFIX = ".sig"
+DEFAULT_HMAC_KEY = "dev-insecure-filewatch-key-change-me"
 
-def hash_file(file_path: Path, algo: str = "sha256") -> str:
-    """Compute the cryptographic hash of a single file."""
-    hasher = hashlib.new(algo)
+# ANSI color codes for terminal alerts
+RED = "\033[91m"
+YELLOW = "\033[93m"
+GREEN = "\033[92m"
+CYAN = "\033[96m"
+RESET = "\033[0m"
+
+
+def setup_logging(log_file: str = DEFAULT_LOG_FILE) -> logging.Logger:
+    logger = logging.getLogger("filewatch")
+    if not logger.handlers:
+        logger.setLevel(logging.INFO)
+        handler = logging.FileHandler(log_file, encoding="utf-8")
+        formatter = logging.Formatter(
+            "%(asctime)s [%(levelname)s] %(message)s",
+            datefmt="%Y-%m-%d %H:%M:%S",
+        )
+        handler.setFormatter(formatter)
+        logger.addHandler(handler)
+    return logger
+
+
+def get_hmac_key(cli_key: str | None = None) -> tuple[bytes, bool]:
+    key = cli_key or os.environ.get("FILEWATCH_HMAC_KEY")
+    if key:
+        return key.encode("utf-8"), False
+    return DEFAULT_HMAC_KEY.encode("utf-8"), True
+
+
+def sign_baseline_bytes(payload: bytes, key: bytes) -> str:
+    return hmac.new(key, payload, hashlib.sha256).hexdigest()
+
+
+def write_signature(
+    baseline_file: str,
+    payload: bytes,
+    key: bytes,
+    logger: logging.Logger | None = None,
+) -> Path:
+    sig_path = Path(f"{baseline_file}{DEFAULT_SIG_SUFFIX}")
+    sig_path.write_text(sign_baseline_bytes(payload, key), encoding="utf-8")
+    if logger:
+        logger.info("Signed baseline '%s' -> '%s'", baseline_file, sig_path)
+    return sig_path
+
+
+def verify_baseline_signature(
+    baseline_file: str,
+    key: bytes,
+    logger: logging.Logger | None = None,
+) -> tuple[bool, str]:
+    base_path = Path(baseline_file)
+    sig_path = Path(f"{baseline_file}{DEFAULT_SIG_SUFFIX}")
+    if not sig_path.exists():
+        msg = f"Missing HMAC signature file '{sig_path}'."
+        if logger:
+            logger.warning(msg)
+        return False, msg
+
+    expected = sign_baseline_bytes(base_path.read_bytes(), key)
+    actual = sig_path.read_text(encoding="utf-8").strip()
+    if not hmac.compare_digest(expected, actual):
+        msg = f"HMAC mismatch on '{baseline_file}': baseline may have been tampered with!"
+        if logger:
+            logger.critical(msg)
+        return False, msg
+    return True, "HMAC signature valid."
+
+
+def load_ignore_patterns(ignore_file: str = DEFAULT_IGNORE_FILE) -> list[str]:
+    path = Path(ignore_file)
+    if not path.exists():
+        return []
+    patterns = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        stripped = line.strip()
+        if stripped and not stripped.startswith("#"):
+            patterns.append(stripped)
+    return patterns
+
+
+def is_ignored(rel_path: str, patterns: list[str]) -> bool:
+    name = Path(rel_path).name
+    parts = Path(rel_path).parts
+    for pattern in patterns:
+        if (
+            fnmatch.fnmatch(rel_path, pattern)
+            or fnmatch.fnmatch(name, pattern)
+            or any(fnmatch.fnmatch(part, pattern) for part in parts)
+        ):
+            return True
+    return False
+
+
+def compute_hash(file_path: Path, algo: str = "sha256") -> str:
+    h = hashlib.new(algo)
     with file_path.open("rb") as f:
         for chunk in iter(lambda: f.read(8192), b""):
-            hasher.update(chunk)
-    return hasher.hexdigest()
+            h.update(chunk)
+    return h.hexdigest()
 
 
-def format_mtime(timestamp: float) -> str:
-    """Format a Unix timestamp into a readable UTC string."""
-    return datetime.fromtimestamp(timestamp, tz=timezone.utc).strftime(
-        "%Y-%m-%d %H:%M:%S UTC"
-    )
+def format_mtime(ts: float) -> str:
+    return datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
 
 
-def build_snapshot(directory: Path, algo: str = "sha256") -> dict[str, dict[str, object]]:
-    """Walk directory (including subfolders) and return {relative_path: metadata}."""
-    snapshot: dict[str, dict[str, object]] = {}
-    for path in sorted(directory.rglob("*")):
-        if path.is_file():
+def scan_directory(
+    target_dir: str,
+    algo: str = "sha256",
+    ignore_patterns: list[str] | None = None,
+    logger: logging.Logger | None = None,
+) -> dict[str, dict]:
+    root = Path(target_dir)
+    patterns = ignore_patterns if ignore_patterns is not None else load_ignore_patterns()
+    snapshot: dict[str, dict] = {}
+
+    for path in sorted(root.rglob("*")):
+        try:
+            if not path.is_file():
+                continue
+            rel = path.relative_to(root).as_posix()
+            if is_ignored(rel, patterns):
+                continue
+
             stat = path.stat()
-            rel_path = path.relative_to(directory).as_posix()
-            snapshot[rel_path] = {
-                "hash": hash_file(path, algo=algo),
+            file_hash = compute_hash(path, algo=algo)
+            snapshot[rel] = {
+                "hash": file_hash,
                 "size": stat.st_size,
                 "mtime": stat.st_mtime,
             }
+        except PermissionError as e:
+            msg = f"Permission denied while scanning '{path}': {e}"
+            print(f"{YELLOW}[WARN]{RESET} {msg}")
+            if logger:
+                logger.warning(msg)
+        except FileNotFoundError as e:
+            msg = f"File disappeared during scan '{path}': {e}"
+            print(f"{YELLOW}[WARN]{RESET} {msg}")
+            if logger:
+                logger.warning(msg)
+
     return snapshot
 
 
 def save_baseline(
-    directory: Path, baseline_path: Path, algo: str = "sha256"
-) -> dict[str, dict[str, object]]:
-    """Build a snapshot and save it to baseline_path as JSON."""
-    snapshot = build_snapshot(directory, algo=algo)
-    with baseline_path.open("w", encoding="utf-8") as f:
-        json.dump(snapshot, f, indent=2, sort_keys=True)
+    target_dir: str,
+    baseline_file: str = "baseline.json",
+    algo: str = "sha256",
+    hmac_key: str | None = None,
+) -> dict:
+    logger = setup_logging()
+    snapshot = scan_directory(target_dir, algo=algo, logger=logger)
+    payload = json.dumps(snapshot, indent=2).encode("utf-8")
+    Path(baseline_file).write_bytes(payload)
+
+    key, used_default = get_hmac_key(hmac_key)
+    if used_default:
+        warn_msg = "Using default HMAC key. Set FILEWATCH_HMAC_KEY or pass --hmac-key for real security."
+        print(f"{YELLOW}[WARN]{RESET} {warn_msg}")
+        logger.warning(warn_msg)
+
+    sig_path = write_signature(baseline_file, payload, key, logger=logger)
+    print(f"{GREEN}[OK]{RESET} Baseline saved to {baseline_file} ({len(snapshot)} files) and signed ({sig_path}).")
+    logger.info("Baseline created for '%s' (%d files, algo=%s)", target_dir, len(snapshot), algo)
     return snapshot
 
 
-def load_baseline(baseline_path: Path) -> dict[str, dict[str, object]]:
-    """Load a saved baseline dictionary from JSON."""
-    with baseline_path.open("r", encoding="utf-8") as f:
-        return json.load(f)
-
-
-def compare_snapshots(
-    baseline: dict[str, dict[str, object]],
-    current: dict[str, dict[str, object]],
-) -> dict[str, list[dict[str, object]]]:
-    """Compare baseline and current snapshots using sets."""
-    old_keys = set(baseline.keys())
-    new_keys = set(current.keys())
-
-    added_paths = sorted(new_keys - old_keys)
-    deleted_paths = sorted(old_keys - new_keys)
-    modified_paths = sorted(
-        path
-        for path in (old_keys & new_keys)
-        if baseline[path]["hash"] != current[path]["hash"]
-        or baseline[path]["size"] != current[path]["size"]
-        or baseline[path]["mtime"] != current[path]["mtime"]
+def compare_snapshots(old: dict, new: dict) -> tuple[list[str], list[str], list[str]]:
+    old_keys = set(old.keys())
+    new_keys = set(new.keys())
+    added = sorted(new_keys - old_keys)
+    deleted = sorted(old_keys - new_keys)
+    modified = sorted(
+        k for k in (old_keys & new_keys)
+        if old[k]["hash"] != new[k]["hash"]
     )
-
-    return {
-        "added": [{"path": p, **current[p]} for p in added_paths],
-        "modified": [
-            {"path": p, "old": baseline[p], "new": current[p]} for p in modified_paths
-        ],
-        "deleted": [{"path": p, **baseline[p]} for p in deleted_paths],
-    }
+    return added, deleted, modified
 
 
-def print_report(changes: dict[str, list[dict[str, object]]]) -> None:
-    """Print added, modified, and deleted files (with size and mtime) in separate sections."""
-    if not any(changes.values()):
-        print("No changes detected.")
+def print_report(
+    added: list[str],
+    deleted: list[str],
+    modified: list[str],
+    old: dict,
+    new: dict,
+    logger: logging.Logger | None = None,
+) -> bool:
+    if not (added or deleted or modified):
+        return False
+
+    print(f"\n{CYAN}=== FileWatch Alert ==={RESET}")
+    if added:
+        print(f"{GREEN}ADDED ({len(added)}):{RESET}")
+        for f in added:
+            info = new[f]
+            line = f"ADDED: {f} (size: {info['size']} B, mtime: {format_mtime(info['mtime'])})"
+            print(f"  {GREEN}+{RESET} {f}  (size: {info['size']} B, mtime: {format_mtime(info['mtime'])})")
+            if logger:
+                logger.warning(line)
+
+    if deleted:
+        print(f"{RED}DELETED ({len(deleted)}):{RESET}")
+        for f in deleted:
+            info = old[f]
+            line = f"DELETED: {f} (size: {info['size']} B, mtime: {format_mtime(info['mtime'])})"
+            print(f"  {RED}-{RESET} {f}  (size: {info['size']} B, mtime: {format_mtime(info['mtime'])})")
+            if logger:
+                logger.warning(line)
+
+    if modified:
+        print(f"{YELLOW}MODIFIED ({len(modified)}):{RESET}")
+        for f in modified:
+            o, n = old[f], new[f]
+            line = (
+                f"MODIFIED: {f} (size: {o['size']} B -> {n['size']} B, "
+                f"mtime: {format_mtime(o['mtime'])} -> {format_mtime(n['mtime'])})"
+            )
+            print(
+                f"  {YELLOW}~{RESET} {f}  (size: {o['size']} B -> {n['size']} B, "
+                f"mtime: {format_mtime(o['mtime'])} -> {format_mtime(n['mtime'])})"
+            )
+            if logger:
+                logger.warning(line)
+    return True
+
+
+def check_directory(
+    target_dir: str,
+    baseline_file: str = "baseline.json",
+    algo: str = "sha256",
+    hmac_key: str | None = None,
+) -> None:
+    logger = setup_logging()
+    baseline_path = Path(baseline_file)
+    if not baseline_path.exists():
+        print(f"{RED}[ERROR]{RESET} Baseline file '{baseline_file}' not found.")
         return
 
-    for label in ("added", "deleted"):
-        items = changes[label]
-        print(f"\n{label.upper()} ({len(items)}):")
-        if items:
-            for item in items:
-                print(
-                    f"  - {item['path']}  "
-                    f"(size: {item['size']} B, mtime: {format_mtime(float(item['mtime']))})"
-                )
-        else:
-            print("  (none)")
+    key, _ = get_hmac_key(hmac_key)
+    ok, reason = verify_baseline_signature(baseline_file, key, logger=logger)
+    if not ok:
+        print(f"{RED}[TAMPER]{RESET} {reason}")
 
-    modified = changes["modified"]
-    print(f"\nMODIFIED ({len(modified)}):")
-    if modified:
-        for item in modified:
-            old = item["old"]
-            new = item["new"]
-            print(
-                f"  - {item['path']}  "
-                f"(size: {old['size']} B -> {new['size']} B, "
-                f"mtime: {format_mtime(float(old['mtime']))} -> {format_mtime(float(new['mtime']))})"
-            )
+    old = json.loads(baseline_path.read_text(encoding="utf-8"))
+    new = scan_directory(target_dir, algo=algo, logger=logger)
+    added, deleted, modified = compare_snapshots(old, new)
+
+    if not print_report(added, deleted, modified, old, new, logger=logger):
+        print(f"{GREEN}No changes detected.{RESET}")
+
+
+def watch_directory(
+    target_dir: str,
+    baseline_file: str = "baseline.json",
+    interval: int = 3,
+    algo: str = "sha256",
+    ignore_file: str = DEFAULT_IGNORE_FILE,
+    hmac_key: str | None = None,
+) -> None:
+    logger = setup_logging()
+    patterns = load_ignore_patterns(ignore_file)
+    baseline_path = Path(baseline_file)
+    key, _ = get_hmac_key(hmac_key)
+
+    if baseline_path.exists():
+        ok, reason = verify_baseline_signature(baseline_file, key, logger=logger)
+        if not ok:
+            print(f"{RED}[TAMPER]{RESET} {reason}")
+        current = json.loads(baseline_path.read_text(encoding="utf-8"))
     else:
-        print("  (none)")
+        print(f"{YELLOW}[INFO]{RESET} No baseline found. Creating initial snapshot in memory...")
+        current = scan_directory(target_dir, algo=algo, ignore_patterns=patterns, logger=logger)
+
+    print(
+        f"{CYAN}[WATCH]{RESET} Monitoring '{target_dir}' every {interval}s "
+        f"(algo={algo}, ignore={len(patterns)} patterns). Press Ctrl+C to stop."
+    )
+    logger.info(
+        "Started watching '%s' (interval=%ds, algo=%s, ignore_patterns=%s)",
+        target_dir,
+        interval,
+        algo,
+        patterns,
+    )
+
+    try:
+        while True:
+            time.sleep(interval)
+            if baseline_path.exists():
+                ok, reason = verify_baseline_signature(baseline_file, key, logger=logger)
+                if not ok:
+                    print(f"{RED}[TAMPER]{RESET} {reason}")
+            new_snapshot = scan_directory(target_dir, algo=algo, ignore_patterns=patterns, logger=logger)
+            added, deleted, modified = compare_snapshots(current, new_snapshot)
+            if print_report(added, deleted, modified, current, new_snapshot, logger=logger):
+                current = new_snapshot
+    except KeyboardInterrupt:
+        print(f"\n{CYAN}[STOP]{RESET} Monitoring stopped cleanly.")
+        logger.info("Monitoring stopped cleanly by user (Ctrl+C).")
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="FileWatch - File Integrity Monitor")
+    parser = argparse.ArgumentParser(description="FileWatch — File Integrity Monitor")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
-    # baseline command
-    p_base = subparsers.add_parser("baseline", help="Create a hash baseline for a folder")
-    p_base.add_argument("directory", type=Path, help="Folder to scan")
-    p_base.add_argument(
-        "-o", "--output", type=Path, default=Path("baseline.json"), help="Output baseline JSON file"
-    )
-    p_base.add_argument("--algo", choices=["sha256", "sha1"], default="sha256", help="Hash algorithm")
+    p_base = subparsers.add_parser("baseline", help="Create a baseline JSON snapshot")
+    p_base.add_argument("target", help="Directory to scan")
+    p_base.add_argument("--baseline", default="baseline.json", help="Baseline JSON path")
+    p_base.add_argument("--algo", default="sha256", choices=["sha256", "sha1"])
+    p_base.add_argument("--hmac-key", default=None, help="Secret key for HMAC signing")
 
-    # check command
-    p_check = subparsers.add_parser("check", help="Compare a folder against a saved baseline")
-    p_check.add_argument("directory", type=Path, help="Folder to check")
-    p_check.add_argument(
-        "-b", "--baseline", type=Path, default=Path("baseline.json"), help="Baseline JSON file"
-    )
-    p_check.add_argument("--algo", choices=["sha256", "sha1"], default="sha256", help="Hash algorithm")
+    p_check = subparsers.add_parser("check", help="Check directory against baseline")
+    p_check.add_argument("target", help="Directory to scan")
+    p_check.add_argument("--baseline", default="baseline.json", help="Baseline JSON path")
+    p_check.add_argument("--algo", default="sha256", choices=["sha256", "sha1"])
+    p_check.add_argument("--hmac-key", default=None, help="Secret key for HMAC verification")
+
+    p_watch = subparsers.add_parser("watch", help="Continuously monitor a directory")
+    p_watch.add_argument("target", help="Directory to monitor")
+    p_watch.add_argument("--baseline", default="baseline.json", help="Baseline JSON path")
+    p_watch.add_argument("--interval", type=int, default=3, help="Seconds between scans")
+    p_watch.add_argument("--algo", default="sha256", choices=["sha256", "sha1"])
+    p_watch.add_argument("--ignore", default=DEFAULT_IGNORE_FILE, help="Ignore patterns file")
+    p_watch.add_argument("--hmac-key", default=None, help="Secret key for HMAC verification")
 
     args = parser.parse_args()
 
-    if not args.directory.is_dir():
-        parser.error(f"Directory not found: {args.directory}")
-
     if args.command == "baseline":
-        snapshot = save_baseline(args.directory, args.output, algo=args.algo)
-        print(f"Baseline saved to {args.output} ({len(snapshot)} files).")
+        save_baseline(args.target, baseline_file=args.baseline, algo=args.algo, hmac_key=args.hmac_key)
     elif args.command == "check":
-        if not args.baseline.is_file():
-            parser.error(f"Baseline file not found: {args.baseline}")
-        baseline = load_baseline(args.baseline)
-        current = build_snapshot(args.directory, algo=args.algo)
-        changes = compare_snapshots(baseline, current)
-        print_report(changes)
+        check_directory(args.target, baseline_file=args.baseline, algo=args.algo, hmac_key=args.hmac_key)
+    elif args.command == "watch":
+        watch_directory(
+            args.target,
+            baseline_file=args.baseline,
+            interval=args.interval,
+            algo=args.algo,
+            ignore_file=args.ignore,
+            hmac_key=args.hmac_key,
+        )
 
 
 if __name__ == "__main__":

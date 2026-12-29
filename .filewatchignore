@@ -1,0 +1,7 @@
+*.tmp
+.git
+.git/*
+__pycache__
+__pycache__/*
+.DS_Store
+filewatch.log

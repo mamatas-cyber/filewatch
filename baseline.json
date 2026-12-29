@@ -1,22 +1,27 @@
 {
   "a.txt": {
-    "hash": "7f2ff1cfdfc582e39159417a51a2c614e46e8fa9a73f1cad250cc1b090f57c3e",
-    "mtime": 1798537330.7220411,
-    "size": 152
+    "hash": "39d6d3ad266cb39b6207c398e72654f390b0e6955208afda05c9af9fd3574f6a",
+    "size": 189,
+    "mtime": 1798560177.588136
   },
   "b.txt": {
-    "hash": "27dd8ed44a83ff94d557f9fd0412ed5a8cbca69ea04922d88c01184a07300a5a",
-    "mtime": 1798373321.618664,
-    "size": 4
+    "hash": "3fc4ccfe745870e2c0d99f71f30ff0656c8dedd41cc1d7d3d376b0dbe685e2f3",
+    "size": 3,
+    "mtime": 1798538217.2368364
   },
   "sub/alert.txt": {
     "hash": "a761b2e7c0f4e17bb5df200db7ce05bc032e1743ab02fea21f949e1f6a3462a2",
-    "mtime": 1798537330.7219183,
-    "size": 10
+    "size": 10,
+    "mtime": 1798537330.7219183
+  },
+  "sub/demo_added.txt": {
+    "hash": "a761b2e7c0f4e17bb5df200db7ce05bc032e1743ab02fea21f949e1f6a3462a2",
+    "size": 10,
+    "mtime": 1798537795.5460339
   },
   "sub/new.txt": {
     "hash": "5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03",
-    "mtime": 1798532352.3358812,
-    "size": 6
+    "size": 6,
+    "mtime": 1798532352.3358812
   }
 }

@@ -33,23 +33,48 @@ python3 filewatch.py test_folder --algo sha1
 - **Algorithm support:** Supports SHA-256 (default) and SHA-1 via `--algo`.
 - **Automated testing:** Includes a `pytest` suite (`test_filewatch.py`) using `tmp_path` to verify hashing, metadata persistence, nested paths, and change detection.
 
-## Project Structure
-
-```text
-filewatch/
-├── filewatch.py        # CLI tool with baseline and check subcommands
-├── baseline.json       # Saved baseline snapshot (hash, size, mtime)
-├── test_filewatch.py   # pytest test suite (5 tests)
-├── test_folder/        # Sample folder used for manual verification
-├── .gitignore          # Excludes .venv/, .pytest_cache/, and __pycache__/
-└── README.md
-```
 ## How to Run (Week 2)
 
 ```bash
 python3 filewatch.py baseline test_folder
 python3 filewatch.py check test_folder
 python3 -m pytest -v
+```
+
+## Features (Week 3)
+
+- **Continuous monitoring (`watch`):** Polls a target directory every `N` seconds (`--interval`) and alerts on `ADDED`, `MODIFIED`, and `DELETED` files with ANSI terminal colors.
+- **Structured logging:** Writes timestamped alerts, warnings, and critical tamper events to `filewatch.log` using Python's `logging` module.
+- **Ignore patterns (`.filewatchignore`):** Filters out noisy paths such as `*.tmp`, `.git`, `__pycache__`, `.DS_Store`, and `filewatch.log` using `fnmatch`.
+- **Resilient error handling:** Catches `PermissionError` and `FileNotFoundError` during scans, logs warnings, and keeps the monitor running.
+- **Clean shutdown:** Catches `KeyboardInterrupt` (`Ctrl+C`) to exit without a traceback.
+- **HMAC-SHA256 baseline signing (Stretch Goal):** Signs `baseline.json` into `baseline.json.sig` using `--hmac-key` or `FILEWATCH_HMAC_KEY`, and verifies it with `hmac.compare_digest` during `check` and `watch` to detect baseline tampering.
+
+## How to Run (Week 3)
+Set a secret key (recommended for HMAC signing and verification):
+```bash
+export FILEWATCH_HMAC_KEY="your-secret-key"
+```
+Create and sign a baseline, then run a one-time check or start continuous monitoring:
+```bash
+python3 filewatch.py baseline test_folder
+python3 filewatch.py check test_folder
+python3 filewatch.py watch test_folder --interval 2
+python3 -m pytest -v
+```
+## Project Structure
+
+```text
+filewatch/
+├── filewatch.py        # CLI tool with baseline, check, and watch subcommands
+├── .filewatchignore    # fnmatch exclusion patterns for scans and monitoring
+├── baseline.json       # Saved baseline snapshot (hash, size, mtime)
+├── baseline.json.sig   # HMAC-SHA256 signature for baseline.json (if kept locally)
+├── filewatch.log       # Structured log output (ignored in git)
+├── test_filewatch.py   # pytest test suite (7 tests)
+├── test_folder/        # Sample folder used for manual verification
+├── .gitignore          # Excludes .venv/, .pytest_cache/, __pycache__/, logs, and sigs
+└── README.md
 ```
 
 ## Internship
