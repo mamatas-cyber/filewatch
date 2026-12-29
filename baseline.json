@@ -1,8 +1,8 @@
 {
   "a.txt": {
-    "hash": "87193ed49068a1861683698639a1bbf6c56c5660017c269635640b1aa2753837",
-    "mtime": 1798533934.012846,
-    "size": 35
+    "hash": "140decfd39e965ab3ddbc405e3b073423e9edb3e5826c5d612459601521807da",
+    "mtime": 1798535017.7621894,
+    "size": 52
   },
   "b.txt": {
     "hash": "27dd8ed44a83ff94d557f9fd0412ed5a8cbca69ea04922d88c01184a07300a5a",
@@ -18,6 +18,11 @@
     "hash": "eb9c26baee47f19e4993a77bca936d0ff09e355a82d3db79bf154ebff1a80604",
     "mtime": 1798533934.012749,
     "size": 5
+  },
+  "sub/alert.txt": {
+    "hash": "a761b2e7c0f4e17bb5df200db7ce05bc032e1743ab02fea21f949e1f6a3462a2",
+    "mtime": 1798535017.7620616,
+    "size": 10
   },
   "sub/new.txt": {
     "hash": "5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03",
