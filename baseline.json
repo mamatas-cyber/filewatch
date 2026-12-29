@@ -1,7 +1,27 @@
 {
-  "a.txt": "7692c3ad3540bb803c020b3aee66cd8887123234ea0c6e7143c0add73ff431ed",
-  "b.txt": "27dd8ed44a83ff94d557f9fd0412ed5a8cbca69ea04922d88c01184a07300a5a",
-  "c.txt": "f6936912184481f5edd4c304ce27c5a1a827804fc7f329f43d273b8621870776",
-  "d.txt": "ab929fcd5594037960792ea0b98caf5fdaf6b60645e4ef248c28db74260f393e",
-  "e.txt": "222b0bd51fcef7e65c2e62db2ed65457013bab56be6fafeb19ee11d453153c80"
+  "a.txt": {
+    "hash": "04b2beee1c326c82564ad976d7b376881e97797ed074230b56bedd7d6bc6c6e6",
+    "mtime": 1798533921.6053398,
+    "size": 23
+  },
+  "b.txt": {
+    "hash": "27dd8ed44a83ff94d557f9fd0412ed5a8cbca69ea04922d88c01184a07300a5a",
+    "mtime": 1798373321.618664,
+    "size": 4
+  },
+  "c.txt": {
+    "hash": "f6936912184481f5edd4c304ce27c5a1a827804fc7f329f43d273b8621870776",
+    "mtime": 1798394913.152225,
+    "size": 6
+  },
+  "nested/alert.txt": {
+    "hash": "eb9c26baee47f19e4993a77bca936d0ff09e355a82d3db79bf154ebff1a80604",
+    "mtime": 1798533921.6045773,
+    "size": 5
+  },
+  "sub/new.txt": {
+    "hash": "5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03",
+    "mtime": 1798532352.3358812,
+    "size": 6
+  }
 }

@@ -24,7 +24,7 @@ python3 filewatch.py test_folder --algo sha1
 
 - **Collision resistance:** SHA-1 has known practical collision attacks (two different files can produce the same hash), making it unsafe for tamper detection. SHA-256 has no practical collision attacks.
 - **Larger output size:** SHA-256 produces a 256-bit (64-character hex) digest compared to SHA-1's 160-bit (40-character hex) digest, providing a much stronger security margin.
-- **Industry standard:** Modern integrity monitoring, software signing, and security frameworks standardize on SHA-256 (or stronger).# filewatch
+- **Industry standard:** Modern integrity monitoring, software signing, and security frameworks standardize on SHA-256 (or stronger).
 
 
 ## Internship

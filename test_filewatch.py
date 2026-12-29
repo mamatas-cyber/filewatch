@@ -22,6 +22,8 @@ def test_baseline_saves_json_and_hashes_files(tmp_path: Path) -> None:
     loaded = load_baseline(baseline_file)
     assert loaded == snapshot
     assert set(loaded.keys()) == {"a.txt", "b.txt"}
+    assert {"hash", "size", "mtime"} <= set(loaded["a.txt"].keys())
+    assert loaded["a.txt"]["size"] == 5
 
 
 def test_no_changes_detected_on_unchanged_folder(tmp_path: Path) -> None:
@@ -44,17 +46,20 @@ def test_detects_added_modified_and_deleted_files(tmp_path: Path) -> None:
 
     baseline = build_snapshot(folder)
 
-    # Modify one, delete one, add one
-    (folder / "keep.txt").write_text("v2", encoding="utf-8")
+    (folder / "keep.txt").write_text("v2 longer", encoding="utf-8")
     (folder / "remove.txt").unlink()
     (folder / "new.txt").write_text("hello", encoding="utf-8")
 
     current = build_snapshot(folder)
     changes = compare_snapshots(baseline, current)
 
-    assert changes["added"] == ["new.txt"]
-    assert changes["modified"] == ["keep.txt"]
-    assert changes["deleted"] == ["remove.txt"]
+    assert [item["path"] for item in changes["added"]] == ["new.txt"]
+    assert [item["path"] for item in changes["modified"]] == ["keep.txt"]
+    assert [item["path"] for item in changes["deleted"]] == ["remove.txt"]
+
+    modified = changes["modified"][0]
+    assert modified["old"]["hash"] != modified["new"]["hash"]
+    assert modified["old"]["size"] != modified["new"]["size"]
 
 
 def test_includes_subfolders_with_relative_posix_paths(tmp_path: Path) -> None:
