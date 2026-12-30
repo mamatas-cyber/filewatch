@@ -62,18 +62,41 @@ python3 filewatch.py check test_folder
 python3 filewatch.py watch test_folder --interval 2
 python3 -m pytest -v
 ```
+
+## Features (Week 4)
+
+- **Markdown report generator (`report_generator.py`):** Parses `filewatch.log`, extracts event labels (`ADDED`, `MODIFIED`, `DELETED`, `HMAC mismatch`), computes SHA-256 line hashes for deduplication, syncs events to SQLite, and exports `integrity_report.md`.
+- **SQLite event store (`db.py`):** Persists parsed events in `filewatch.db` with `INSERT OR IGNORE` deduplication, timestamp/type indexes, and filtered queries.
+- **Interactive dashboard (`dashboard.py`):** Streamlit UI displaying total event counts, alert counts, event-type bar charts, hourly timelines, date-range and event-type filters, recent events table, and one-click Markdown report export.
+- **Reporting & DB tests (`test_report.py`):** Validates missing-file handling, log parsing, Markdown export, and SQLite deduplication/filtering[cite: 16].
+
+## How to Run (Week 4)
+```bash
+source .venv/bin/activate
+pip install streamlit pandas
+python3 report_generator.py --input filewatch.log --out integrity_report.md --db filewatch.db
+python3 -m pytest -v
+streamlit run dashboard.py
+```
+
 ## Project Structure
 
 ```text
 filewatch/
 ├── filewatch.py        # CLI tool with baseline, check, and watch subcommands
+├── report_generator.py # Log parser, SQLite sync helper, and Markdown report exporter
+├── db.py               # SQLite schema, deduplicated inserts, and filtered queries
+├── dashboard.py        # Streamlit integrity dashboard with date & type filters
 ├── .filewatchignore    # fnmatch exclusion patterns for scans and monitoring
 ├── baseline.json       # Saved baseline snapshot (hash, size, mtime)
-├── baseline.json.sig   # HMAC-SHA256 signature for baseline.json (if kept locally)
+├── baseline.json.sig   # HMAC-SHA256 signature for baseline.json (ignored in git)
 ├── filewatch.log       # Structured log output (ignored in git)
-├── test_filewatch.py   # pytest test suite (7 tests)
+├── filewatch.db        # SQLite event database (ignored in git)
+├── integrity_report.md # Generated Markdown report (ignored in git)
+├── test_filewatch.py   # pytest test suite for core FIM & HMAC logic
+├── test_report.py      # pytest test suite for report parsing & SQLite storage
 ├── test_folder/        # Sample folder used for manual verification
-├── .gitignore          # Excludes .venv/, .pytest_cache/, __pycache__/, logs, and sigs
+├── .gitignore          # Excludes .venv/, .pytest_cache/, __pycache__/, db, reports, logs, and sigs
 └── README.md
 ```
 
