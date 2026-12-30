@@ -6,3 +6,4 @@ filewatch.log
 baseline.json.sig
 filewatch.db
 integrity_report.md
+.DS_Store
